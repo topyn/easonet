@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/router'
 import Head from 'next/head'
+import { setTokens } from '../lib/auth-client'
 
 export default function LoginPage() {
   const [mode, setMode] = useState<'login' | 'signup'>('login')
@@ -40,11 +41,7 @@ export default function LoginPage() {
         const data = await res.json()
         if (!res.ok) { setError(data.error || 'Login failed'); setLoading(false); return }
         if (data.access_token) {
-          const expiry = Date.now() + 55 * 60 * 1000
-          localStorage.setItem('easonet_token', data.access_token)
-          localStorage.setItem('easonet_refresh_token', data.refresh_token || '')
-          localStorage.setItem('easonet_user', JSON.stringify(data.user))
-          localStorage.setItem('easonet_token_expiry', String(expiry))
+          setTokens(data.access_token, data.refresh_token || '', data.user)
         }
         router.push('/app')
       }

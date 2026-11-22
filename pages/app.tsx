@@ -3,7 +3,7 @@ import { useRouter } from 'next/router'
 import Head from 'next/head'
 import dynamic from 'next/dynamic'
 const OnboardingWizard = dynamic(() => import('../components/OnboardingWizard'), { ssr: false })
-import { authFetch, getToken, clearTokens, setTokens } from '../lib/auth-client'
+import { authFetch, clearTokens, setStoredUser, refreshTokenIfNeeded } from '../lib/auth-client'
 import DOMPurify from 'dompurify'
 import { type AuthResults, authWarning } from '../lib/inbound/auth'
 
@@ -424,13 +424,14 @@ export default function App() {
       if (!token || !userStr) { router.replace('/login'); return }
       setUser(JSON.parse(userStr))
       setLoading(false)
-      fetch('/api/auth/session', { headers: { Authorization: `Bearer ${token}` } })
+      // Goes through authFetch so a stale token is refreshed first. This used to call
+      // setTokens with the existing token, which pushed its expiry 55 minutes past every
+      // page load, so the app stopped refreshing a token the server had already expired.
+      authFetch('/api/auth/session')
         .then(r => r.json()).then(data => {
-          if (data.user) {
-            setUser(data.user)
-            if (data.user) setTokens(getToken(), localStorage.getItem('easonet_refresh_token') || '', data.user)
-          }
+          if (data.user) { setUser(data.user); setStoredUser(data.user) }
         })
+        .catch(() => {})
     } catch { router.replace('/login') }
   }, [])
 
@@ -486,6 +487,14 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [loading, loadThreads])
+
+  // Keep the session alive while the tab sits in the background: polling pauses when the
+  // tab is hidden, so without this the refresh token could go unused until the next click.
+  useEffect(() => {
+    if (loading) return
+    const id = setInterval(() => { refreshTokenIfNeeded() }, 60 * 1000)
+    return () => clearInterval(id)
+  }, [loading])
 
   // Detect a new deploy going live while this tab is still running an older bundle -
   // otherwise a tab left open silently misses any client-side fix shipped after it
@@ -860,6 +869,7 @@ export default function App() {
   return (
     <>
       <Head>
+        <title>{unreadCount > 0 ? `(${unreadCount}) Inbox — Easonet` : 'Inbox — Easonet'}</title>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@700;800&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
       </Head>
